@@ -7,6 +7,7 @@ type Team {
     
     id: ID!, # the ! means that every object _must_ have an id
     name: String,
+    clubId: String, # swiss unihockey Club-ID (bestimmt den API-Key)
     
     logo: String,
     liga: String,
@@ -121,11 +122,11 @@ type SwissUnihockey {
     seasons: [Season], # Season Data
     clubs: [Club], # List of clubs
     teams(clubId: String, season: String): [Team], # List of Teams for a given Club
-    team(teamId: String): Team, #TODO Check Team Detail.. 
-    games(teamId: String, season: String): [Game], # List of Games for a given Team 
-    game(gameId: String): Game, #Read single game
+    team(teamId: String, clubId: String): Team, #TODO Check Team Detail.. 
+    games(teamId: String, season: String, clubId: String): [Game], # List of Games for a given Team 
+    game(gameId: String, clubId: String): Game, #Read single game
     clubGames(clubId: String, season: String): [Game], # List of Games for a given Team 
-    rankings(teamId: String, season: String): [Ranking], # Ranking for a given Team
+    rankings(teamId: String, season: String, clubId: String): [Ranking], # Ranking for a given Team
 }
 
 

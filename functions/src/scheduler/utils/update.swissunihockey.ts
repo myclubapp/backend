@@ -6,6 +6,7 @@
 import {logger} from 'firebase-functions';
 import firebaseDAO from './../../firebaseSingleton.js';
 import resolversSU from './../../graphql/swissunihockey/resolvers.js';
+import {hasSwissunihockeyApiKey} from './../../graphql/swissunihockey/auth.js';
 // import OpenAI from "openai";
 import * as fs from 'fs';
 import {Timestamp} from 'firebase-admin/firestore';
@@ -32,6 +33,10 @@ export async function updateGamesSwissunihockey(): Promise<any> {
   for (const clubData of clubListRef.docs) {
     // create Club Object from DB.
     const club = {...{id: clubData.data().externalId}, ...clubData.data()};
+    if (!(await hasSwissunihockeyApiKey(club.id))) {
+      logger.warn(`swiss unihockey: kein API-Key für Club ${club.id} ${club.name} hinterlegt – übersprungen.`);
+      continue;
+    }
 
     // GET CLUB GAMES
     logger.info(`> GET CLUB GAMES:  ${club.id} ${club.name}`);
@@ -44,7 +49,7 @@ export async function updateGamesSwissunihockey(): Promise<any> {
       logger.info(`>> READ CLUB GAME:  ${game.id}`);
 
       // Get Game Detail
-      const gameDetail = await resolversSU.SwissUnihockey.game({}, {gameId: game.id}, {}, {});
+      const gameDetail = await resolversSU.SwissUnihockey.game({}, {gameId: game.id, clubId: `${club.id}`}, {}, {});
 
       // If datefield is properly set with swiss unihockey date value in the format 31.12.2022
       if (game.date.charAt(2) !== '.') {
@@ -120,12 +125,12 @@ export async function updateGamesSwissunihockey(): Promise<any> {
     const teamData = await resolversSU.Club.teams({id: `${club.id}`}, {}, {}, {});
     for (const team of teamData) {
       logger.info(`>> READ TEAM GAMES: ${team.id} ${team.name} ${team.liga} `);
-      const gamesData = await resolversSU.Team.games({id: `${team.id}`}, {}, {}, {});
+      const gamesData = await resolversSU.Team.games({id: `${team.id}`, clubId: `${club.id}`}, {}, {}, {});
       for (const i in gamesData) {
         const game = gamesData[i];
         logger.info(`>>> READ TEAM GAME:  ${game.id}`);
 
-        const gameDetail = await resolversSU.SwissUnihockey.game({}, {gameId: game.id}, {}, {});
+        const gameDetail = await resolversSU.SwissUnihockey.game({}, {gameId: game.id, clubId: `${club.id}`}, {}, {});
 
         // If datefield is properly set with swiss unihockey date value in the format 31.12.2022
         if (game.date.charAt(2) !== '.') {
@@ -239,7 +244,7 @@ export async function updateGamesSwissunihockey(): Promise<any> {
 
       // Get rankings (only if there are games available from the graphql api)
       if (gamesData.length > 0) {
-        const teamRankings = await resolversSU.Team.rankings({id: `${team.id}`}, {}, {}, {});
+        const teamRankings = await resolversSU.Team.rankings({id: `${team.id}`, clubId: `${club.id}`}, {}, {}, {});
         logger.info(' >> READ TEAM RANKINGS');
         for (const item of teamRankings) {
           logger.info(JSON.stringify({
@@ -271,6 +276,10 @@ export async function updateTeamsSwissunihockey(): Promise<any> {
   const clubListRef = await db.collection('club').where('active', '==', true).where('type', '==', 'swissunihockey').get();
   for (const clubData of clubListRef.docs) {
     const club = {...{id: clubData.data().externalId}, ...clubData.data()};
+    if (!(await hasSwissunihockeyApiKey(club.id))) {
+      logger.warn(`swiss unihockey: kein API-Key für Club ${club.id} ${club.name} hinterlegt – übersprungen.`);
+      continue;
+    }
     let clubLogo = '';
     const teamData = await resolversSU.Club.teams({id: `${club.id}`}, {}, {}, {});
     for (const team of teamData) {
