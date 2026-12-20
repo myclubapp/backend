@@ -64,6 +64,7 @@ import {denormalizeAttendee, syncProfileNames} from './firestore/attendees/denor
 
 // GraphQL Import
 import graphqlServer from './graphql/server.js';
+import {swissunihockeyApiKey, swissunihockeyApiSecret} from './graphql/swissunihockey/api.js';
 
 // Firebase Imports
 import {onDocumentUpdated, onDocumentDeleted, onDocumentCreated, onDocumentWritten} from 'firebase-functions/v2/firestore';
@@ -357,6 +358,7 @@ export const jobUpdatePersistenceClubs = onSchedule({
   memory: '1GiB',
   timeoutSeconds: 360,
   timeZone: 'Europe/Zurich',
+  secrets: [swissunihockeyApiKey, swissunihockeyApiSecret],
 }, updatePersistenceJobClubs);
 
 export const jobUpdatePersistenceTeams = onSchedule({
@@ -365,6 +367,7 @@ export const jobUpdatePersistenceTeams = onSchedule({
   memory: '1GiB',
   timeoutSeconds: 540,
   timeZone: 'Europe/Zurich',
+  secrets: [swissunihockeyApiKey, swissunihockeyApiSecret],
 }, updatePersistenceJobTeams);
 
 export const jobUpdatePersistenceGames = onSchedule({
@@ -373,6 +376,7 @@ export const jobUpdatePersistenceGames = onSchedule({
   memory: '512MiB',
   timeoutSeconds: 540,
   timeZone: 'Europe/Zurich',
+  secrets: [swissunihockeyApiKey, swissunihockeyApiSecret],
 }, updatePersistenceJobGames);
 
 export const jobUpdatePersistenceNews = onSchedule({
@@ -443,11 +447,13 @@ export const api = onRequest({
   region: 'europe-west6',
   timeoutSeconds: 300,
   memory: '1GiB',
+  secrets: [swissunihockeyApiKey, swissunihockeyApiSecret],
 }, graphqlServer);
 
 export const totomat = onRequest({
   region: 'europe-west6',
   memory: '1GiB',
+  secrets: [swissunihockeyApiKey, swissunihockeyApiSecret],
 }, graphqlServer);
 
 export const gamePreview = onRequest({

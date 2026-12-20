@@ -7,6 +7,7 @@
 // import fetch from 'node-fetch';
 import firebaseDAO from '../../firebaseSingleton.js';
 import {logger} from 'firebase-functions';
+import {suhFetch} from './api.js';
 const db = firebaseDAO.instance.db;
 
 // const {convert} = require("html-to-text");
@@ -132,9 +133,8 @@ async function getTeams(clubId: string, season: string) {
     logger.info(`No Season parameter provided. Used internal logic and found: ${season}`);
   }
 
-  logger.info(`get team by club: https://api-v2.swissunihockey.ch/api/teams?mode=by_club&club_id= + ${clubId} + &season= + ${season}`);
-  // eslint-disable-next-line no-undef
-  const data = await fetch('https://api-v2.swissunihockey.ch/api/teams?mode=by_club&club_id=' + clubId + '&season=' + season);
+  logger.info(`get team by club: https://office.swissunihockey.ch/api/legacy/teams?mode=by_club&club_id= + ${clubId} + &season= + ${season}`);
+  const data = await suhFetch('/teams?mode=by_club&club_id=' + clubId + '&season=' + season);
 
   // Überprüfe den Status der Antwort
   if (!data.ok) {
@@ -162,24 +162,23 @@ async function getTeams(clubId: string, season: string) {
 
   // Get Game Center Teams Data based on Firebase stored ClubID
   const clubRef = await db.collection('club').doc('su-' + clubId).get();
-  // eslint-disable-next-line no-undef
-  const gameCenterTeamsData = await fetch('https://unihockey.swiss/api/clubapi/initclubteams/?clubid=' + clubRef.data()?.gameCenterClubId,
-      {
-        headers: {
-          'Accept-Language': 'de,en-US;q=0.7,en;q=0.3',
-        },
-      });
-
   let gameCenterTeamsDataJson;
   try {
+    // eslint-disable-next-line no-undef
+    const gameCenterTeamsData = await fetch('https://unihockey.swiss/api/clubapi/initclubteams/?clubid=' + clubRef.data()?.gameCenterClubId,
+        {
+          headers: {
+            'Accept-Language': 'de,en-US;q=0.7,en;q=0.3',
+          },
+        });
     gameCenterTeamsDataJson = await gameCenterTeamsData.json();
-  } catch (jsonError) {
-    logger.error(`Failed to parse Game Center teams JSON: ${jsonError}`);
+  } catch (error) {
+    logger.error(`Failed to fetch Game Center teams: ${error}`);
     gameCenterTeamsDataJson = {Teams: []}; // Fallback zu leerem Array
   }
 
   const gameCenterTeamList: any[] = [];
-  for (const team of gameCenterTeamsDataJson.Teams) {
+  for (const team of gameCenterTeamsDataJson?.Teams || []) {
     try {
       // eslint-disable-next-line no-undef
       const teamDetailData = await fetch(`https://unihockey.swiss/api/teamapi/getteamheaderinfoforteamsite/?teamid=${team.ItemID}`,
@@ -204,8 +203,7 @@ async function getTeams(clubId: string, season: string) {
 
     let teamDetailData;
     try {
-      // eslint-disable-next-line no-undef
-      const teamDetailRequestData = await fetch(`https://api-v2.swissunihockey.ch/api/teams/${team.set_in_context.team_id}`);
+      const teamDetailRequestData = await suhFetch(`/teams/${team.set_in_context.team_id}`);
       teamDetailData = await teamDetailRequestData.json();
     } catch (error) {
       logger.error(`Failed to fetch team detail for team ${team.set_in_context.team_id}: ${error}`);
@@ -259,8 +257,7 @@ async function getTeams(clubId: string, season: string) {
 }
 
 async function getTeam(teamId: string) {
-  // eslint-disable-next-line no-undef
-  const data = await fetch('https://api-v2.swissunihockey.ch/api/teams/' + teamId);
+  const data = await suhFetch('/teams/' + teamId);
   const teamData = await data.json();
   // logger.info(teamData);
 
@@ -271,19 +268,30 @@ async function getTeam(teamId: string) {
 }
 
 async function getClubs() {
-  // eslint-disable-next-line no-undef
-  const data = await fetch('https://api-v2.swissunihockey.ch/api/clubs');
+  const data = await suhFetch('/clubs');
   const clubData = await data.json();
 
-  // eslint-disable-next-line no-undef
-  const gameCenterData = await fetch('https://unihockey.swiss/api/leagueorganizerapi/getleagueorganizerclubs/?leagueOrganizerId=1',
-      {
-        headers: {
-          'Accept-Language': 'de,en-US;q=0.7,en;q=0.3',
+  if (!data.ok || !Array.isArray(clubData?.entries)) {
+    throw new Error(`Swiss Unihockey API request failed: ${data.status} ${data.statusText}`);
+  }
+
+  // Game-Center-Daten sind nur eine Ergänzung: Fällt unihockey.swiss aus,
+  // liefern wir die Clubs trotzdem.
+  let gameCenterClubData: any[] = [];
+  try {
+    // eslint-disable-next-line no-undef
+    const gameCenterData = await fetch('https://unihockey.swiss/api/leagueorganizerapi/getleagueorganizerclubs/?leagueOrganizerId=1',
+        {
+          headers: {
+            'Accept-Language': 'de,en-US;q=0.7,en;q=0.3',
+          },
         },
-      },
-  );
-  const gameCenterClubData = await gameCenterData.json();
+    );
+    const gameCenterJson = await gameCenterData.json();
+    gameCenterClubData = Array.isArray(gameCenterJson) ? gameCenterJson : [];
+  } catch (error) {
+    logger.error(`Failed to fetch Game Center clubs: ${error}`);
+  }
 
   const clubList = <any>[];
   // clubData.entries.forEach(async (item: any) => {
@@ -384,13 +392,11 @@ async function getClubGames(clubId: string, season: string) {
     season = await getSeason() as unknown as string;
     logger.info(`No Season parameter provided. Used internal logic and found: ${season}`);
   }
-  // eslint-disable-next-line no-undef
-  const data = await fetch('https://api-v2.swissunihockey.ch/api/games?mode=club&season=' + season + '&club_id=' + clubId + '&games_per_page=100');
+  const data = await suhFetch('/games?mode=club&season=' + season + '&club_id=' + clubId + '&games_per_page=100');
   const gameData = await data.json();
 
   const previousSeason = Number(season) - 1;
-  // eslint-disable-next-line no-undef
-  const dataPreviousSeason = await fetch('https://api-v2.swissunihockey.ch/api/games?mode=club&season=' + previousSeason + '&club_id=' + clubId + '&games_per_page=100');
+  const dataPreviousSeason = await suhFetch('/games?mode=club&season=' + previousSeason + '&club_id=' + clubId + '&games_per_page=100');
   const gameDataPreviousSeason = await dataPreviousSeason.json();
 
   gameData.data.regions[0].rows.push(...gameDataPreviousSeason.data.regions[0].rows);
@@ -496,9 +502,8 @@ async function getGames(teamId: string, season: string) {
     season = await getSeason() as unknown as string;
     logger.info(`No Season parameter provided. Used internal logic and found: ${season}`);
   }
-  // eslint-disable-next-line no-undef
-  const data = await fetch('https://api-v2.swissunihockey.ch/api/games?mode=team&season=' + season + '&team_id=' + teamId + '&games_per_page=100');
-  logger.info('https://api-v2.swissunihockey.ch/api/games?mode=team&season=' + season + '&team_id=' + teamId + '&games_per_page=100');
+  const data = await suhFetch('/games?mode=team&season=' + season + '&team_id=' + teamId + '&games_per_page=100');
+  logger.info('https://office.swissunihockey.ch/api/legacy/games?mode=team&season=' + season + '&team_id=' + teamId + '&games_per_page=100');
   const gameData = await data.json();
   const gameList = <any>[];
   if (gameData && gameData.data && gameData.data.regions && gameData.data.regions.length > 0) {
@@ -567,8 +572,7 @@ async function getGames(teamId: string, season: string) {
 }
 
 async function getGame(gameId: string) {
-  // eslint-disable-next-line no-undef
-  const data = await fetch('https://api-v2.swissunihockey.ch/api/games/' + gameId);
+  const data = await suhFetch('/games/' + gameId);
   try {
     const gameData = await data.json();
     const gameDetailData = gameData.data.regions[0].rows[0];
@@ -628,7 +632,7 @@ async function getSeason(): Promise<string | null> {
 }
 
 /* async function getPastSeason() {
-  const data = await fetch("https://api-v2.swissunihockey.ch/api/seasons");
+  const data = await suhFetch("/seasons");
   const seasonData = await data.json();
   const currentSeason = seasonData.entries.filter((element: any, index: any) => {
     // return element.highlight === true && index === 0; // 2023
@@ -638,8 +642,7 @@ async function getSeason(): Promise<string | null> {
 } */
 
 async function getSeasons() {
-  // eslint-disable-next-line no-undef
-  const data = await fetch('https://api-v2.swissunihockey.ch/api/seasons');
+  const data = await suhFetch('/seasons');
   const seasonData = await data.json();
   // logger.info(seasonData.entries);
   const seasonList = <any>[];
@@ -661,9 +664,8 @@ async function getRankings(teamId: string, season: string) {
     season = await getSeason() as unknown as string;
     logger.info(`No Season parameter provided for Ranking. Used internal logic and found: ${season}`);
   }
-  // eslint-disable-next-line no-undef
-  const data = await fetch('https://api-v2.swissunihockey.ch/api/rankings?season=' + season + '&team_id=' + teamId);
-  // logger.info("https://api-v2.swissunihockey.ch/api/rankings?season=" + season + "&team_id=" + teamId);
+  const data = await suhFetch('/rankings?season=' + season + '&team_id=' + teamId);
+  // logger.info("https://office.swissunihockey.ch/api/legacy/rankings?season=" + season + "&team_id=" + teamId);
   const rankingData = await data.json();
   const rankingList = <any>[];
   // rankingData.data.regions[0].rows.forEach((item: any) => {
@@ -721,8 +723,7 @@ function getCellImageUrl(item: { cells: { [x: string]: { image: { url: any; }; }
 }
 
 async function getStatistics(teamId: string) {
-  // eslint-disable-next-line no-undef
-  const data = await fetch('https://api-v2.swissunihockey.ch/api/teams/' + teamId + '/statistics');
+  const data = await suhFetch('/teams/' + teamId + '/statistics');
   const statisticsData = await data.json();
 
   const statisticsList = <any>[];
